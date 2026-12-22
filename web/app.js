@@ -12,8 +12,8 @@ const hm = s => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${
 
 // ---- form -------------------------------------------------------------------------------
 $("place").innerHTML = PLACES.map((p, i) => `<option value="${i}">${esc(p[0])}</option>`).join("") + `<option value="map">Point on the map</option>`;
-const KEEP = ["amount", "power", "mass", "ftp", "pmin", "psec", "wu", "reps", "on", "off", "cd"], TICK = ["unpaved", "metric"];
-function save() { try { localStorage.setItem("loopmaker", JSON.stringify({ mode: radio("mode"), by: radio("by"), terrain: radio("terrain"), style: radio("style"), start, place: $("place").value, v: Object.fromEntries(KEEP.map(k => [k, $(k).value])), c: Object.fromEntries(TICK.map(k => [k, $(k).checked])) })); } catch { } }
+const KEEP = ["amount", "power", "mass", "ftp", "pmin", "psec", "wu", "reps", "on", "off", "cd"], TICK = ["unpaved", "metric", "mymap"];
+function save() { try { localStorage.setItem("loopmaker", JSON.stringify({ mode: radio("mode"), by: radio("by"), terrain: radio("terrain"), style: radio("style"), known: radio("known"), start, place: $("place").value, v: Object.fromEntries(KEEP.map(k => [k, $(k).value])), c: Object.fromEntries(TICK.map(k => [k, $(k).checked])) })); } catch { } }
 function limits(reset) {
   const w = radio("by") === "work", hills = radio("style") === "hills"; $("amt").hidden = w; $("wbox").hidden = !w; $("terr").hidden = w && hills;
   $("stylenote").textContent = hills ? "Warm up to a climb, efforts up, recoveries down, then home." : "One loop as long as the workout, with the efforts kept off descents.";
@@ -27,7 +27,7 @@ function limits(reset) {
 try {
   const s = JSON.parse(localStorage.getItem("loopmaker"));
   if (s) {
-    for (const n of ["mode", "by", "terrain", "style"]) { const e = document.querySelector(`input[name=${n}][value=${s[n]}]`); if (e) e.checked = true; }
+    for (const n of ["mode", "by", "terrain", "style", "known"]) { const e = document.querySelector(`input[name=${n}][value=${s[n]}]`); if (e) e.checked = true; }
     for (const k of KEEP) if (s.v[k]) $(k).value = s.v[k]; for (const k of TICK) $(k).checked = !!s.c[k];
     start = s.start; $("place").value = s.place;
   } else $("amount").value = 30;
@@ -43,8 +43,9 @@ $("f").addEventListener("input", e => {
     const k = metric() ? 1.609344 : 1 / 1.609344, w = metric() ? .453592 : 1 / .453592, p = (+$("pmin").value * 60 + +$("psec").value) / k;
     if (radio("by") === "dist") $("amount").value = +($("amount").value * k).toFixed(1); $("mass").value = Math.round($("mass").value * w); $("pmin").value = Math.floor(Math.round(p) / 60); $("psec").value = Math.round(p) % 60; limits(); cards(); profile();
   }
+  if (t.id === "mymap" || t.name === "mode") myRoads();
   if (t.id === "place" && t.value !== "map") { const p = PLACES[t.value]; setStart([p[1], p[2]], true); }
-  seed = 0; $("golab").textContent = ready ? "Find loops" : "Loading map…"; save();
+  if (t.id !== "mymap") { seed = 0; $("golab").textContent = ready ? "Find loops" : "Loading map…"; } save();
 });
 $("f").addEventListener("submit", e => { e.preventDefault(); find(); });
 
@@ -121,6 +122,14 @@ function basemap(g) {
   const layer = new Layer({ maxNativeZoom: 17 }).addTo(map); document.fonts?.ready.then(() => layer.redraw());
 }
 
+let G = null, mine = null, mineLayer = null;   // your own roads, wider = used more often
+function myRoads() {
+  mineLayer?.remove(); mineLayer = null; if (!mine || !G || !$("mymap").checked) return; const steps = [[], [], []];
+  for (const [e, n] of Object.entries(mine[radio("mode")])) { const l = []; for (let i = G.poff[e]; i < G.poff[+e + 1]; i++) l.push([G.py[i] / MY + LAT0, G.px[i] / MX + LON0]); steps[n < 3 ? 0 : n < 10 ? 1 : 2].push(l); }
+  mineLayer = L.layerGroup(steps.map((s, i) => L.polyline(s, { pane: "mine", renderer: L.canvas({ pane: "mine" }), interactive: false, color: "#6a1fc2", weight: [2.5, 4.5, 7][i], opacity: [.55, .65, .75][i] }))).addTo(map);
+}
+map.createPane("mine").style.zIndex = 350;
+
 // ---- search -----------------------------------------------------------------------------
 let worker;
 async function boot() {
@@ -128,6 +137,7 @@ async function boot() {
   const total = 17.1e6, parts = []; let got = 0; const rd = r.body.getReader();
   for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; $("golab").textContent = `Loading map… ${(got / 1e6).toFixed(0)} MB`; $("bar").style.width = Math.min(100, got / total * 100) + "%"; }
   const buf = await new Blob(parts).arrayBuffer(), fav = await (await fetch("favourites.json")).json();
+  try { const r = await fetch("mine.json"); if (r.ok) mine = await r.json(); } catch { } $("knownbox").hidden = !mine;
   const src = await (await fetch("engine.js")).text(); worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
   worker.onerror = () => fail("The route engine did not start in this browser.");
   worker.onmessage = ({ data }) => {
@@ -138,7 +148,7 @@ async function boot() {
     if (data.error) return fail(data.error);
     loops = data.loops; sel = 0; seed++; $("golab").textContent = loops.length ? "Find others" : "Find loops"; say(loops.length ? "" : "No good loop found. Change the length a little, allow dirt, or move the start."); cards(); show(true);
   };
-  worker.postMessage({ graph: buf, favourites: fav }); basemap(readGraph(buf));
+  worker.postMessage({ graph: buf, favourites: fav, mine }); G = readGraph(buf); basemap(G); myRoads();
 }
 function say(t, bad) { $("msg").hidden = !t; $("msg").textContent = t; $("msg").className = bad ? "bad" : ""; }
 function fail(t) { $("go").disabled = !ready; $("golab").textContent = ready ? "Find loops" : "Could not load"; $("bar").style.width = 0; say(t, true); }
@@ -147,7 +157,7 @@ function find() {
   if (!wk && !(a >= lim[0] && a <= lim[1])) return say(`Set a length from ${lim[0]} to ${lim[1]} ${$("unit").textContent}.`, true);
   const pace = (+$("pmin").value * 60 + +$("psec").value) / (metric() ? 1 : 1.609344), mass = +$("mass").value * (metric() ? 1 : .453592), power = +$("power").value;
   if (mode === "run" ? !(pace >= 110 && pace <= 900) : !(power >= 60 && power <= 450 && mass >= 35 && mass <= 200 && +$("ftp").value >= 80 && +$("ftp").value <= 600)) { $("more").open = true; return say(mode === "run" ? "Check your running pace." : "Check your power and weight.", true); }
-  asked = { mode, lat: start[0], lon: start[1], terrain: radio("terrain"), unpaved: $("unpaved").checked, pace, power, mass, seed, n: 4, [by === "dist" ? "distance" : "duration"]: by === "dist" ? a * (metric() ? 1000 : MI) : a * 60 };
+  asked = { mode, lat: start[0], lon: start[1], terrain: radio("terrain"), unpaved: $("unpaved").checked, pace, power, mass, seed, n: 4, known: mine ? +radio("known") : 0, [by === "dist" ? "distance" : "duration"]: by === "dist" ? a * (metric() ? 1000 : MI) : a * 60 };
   let bl = null; if (wk) { delete asked.duration; try { bl = blocks(); if (mode === "bike") for (const b of bl) if (b.kind === "work" && !b.watts) b.watts = +$("ftp").value; } catch (e) { return say(e.message, true); } }
   job++; $("go").disabled = true; $("golab").textContent = "Finding loops…"; say(""); worker.postMessage({ id: job, q: asked, blocks: bl, style: radio("style") });
 }
@@ -166,7 +176,7 @@ function steps(l) {
 }
 function cards() {
   $("list").innerHTML = loops.map((l, i) => `<li><button type="button" class="card" aria-pressed="${i === sel}" data-i="${i}"><span class="nums"><span>${D(l.distance).toFixed(1)} ${du()}</span><span>${H(l.ascent)} ${hu()} up</span><span>${hm(l.duration)}</span></span>
-<div class="via">${l.climb ? `<b>${esc(l.climb.name)}</b>, ` : ""}${esc(l.roads.slice(0, 5).map(r => r[0]).join(", "))}${D(l.unpaved) >= .1 ? `. ${D(l.unpaved).toFixed(1)} ${du()} unpaved` : ""}${l.repeat > .03 ? `. ${Math.round(l.repeat * 100)}% repeated` : ""}</div></button>${i === sel ? steps(l) + `<div class="acts"><button type="button" data-act="save">${saver === false ? "Copy GPX" : "Save GPX"}</button><button type="button" data-act="fit">Show all of it</button></div>` : ""}</li>`).join("");
+<div class="via">${l.climb ? `<b>${esc(l.climb.name)}</b>, ` : ""}${esc(l.roads.slice(0, 5).map(r => r[0]).join(", "))}${D(l.unpaved) >= .1 ? `. ${D(l.unpaved).toFixed(1)} ${du()} unpaved` : ""}${l.repeat > .03 ? `. ${Math.round(l.repeat * 100)}% repeated` : ""}${mine ? `. ${Math.round(l.known * 100)}% on roads you know` : ""}</div></button>${i === sel ? steps(l) + `<div class="acts"><button type="button" data-act="save">${saver === false ? "Copy GPX" : "Save GPX"}</button><button type="button" data-act="fit">Show all of it</button></div>` : ""}</li>`).join("");
 }
 $("list").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;

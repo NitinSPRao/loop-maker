@@ -67,6 +67,8 @@ footer{font-size:13px;color:var(--dim)}
   </div>
   <fieldset id="terr"><legend>Terrain</legend><div class="seg"><label><input type="radio" name="terrain" id="t-any" value="any" checked>Any</label><label><input type="radio" name="terrain" id="t-flat" value="flat">Flat</label><label><input type="radio" name="terrain" id="t-hilly" value="hilly">Hilly</label></div></fieldset>
   <label class="chk"><input type="checkbox" id="unpaved">Allow dirt and gravel</label>
+  <div id="knownbox" hidden><fieldset><legend>Prefer roads I already use</legend><div class="seg"><label><input type="radio" name="known" id="k-0" value="0">Off</label><label><input type="radio" name="known" id="k-1" value="0.5">Some</label><label><input type="radio" name="known" id="k-2" value="1" checked>Strong</label></div></fieldset>
+  <label class="chk"><input type="checkbox" id="mymap">Show my roads on the map</label></div>
   <details id="more"><summary>Your speed, and units</summary>
     <div class="pair" id="bikeset"><label>Easy riding power (watts)<input type="number" id="power" min="60" max="450" value="180"></label><label>Rider and bike (<span class="wu">lb</span>)<input type="number" id="mass" min="80" max="400" value="180"></label><label>Threshold power, FTP (watts)<input type="number" id="ftp" min="80" max="600" value="250"></label></div>
     <div class="pair" id="runset"><label>Easy pace on flat, minutes<input type="number" id="pmin" min="3" max="20" value="9"></label><label>and seconds, per <span class="du">mile</span><input type="number" id="psec" min="0" max="59" value="0"></label></div>

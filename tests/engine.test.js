@@ -41,3 +41,8 @@ test("hill repeats follow the workout", () => {
   }
 });
 test("workout on one loop", () => { const p = planBlocks(parseFit(W5), { ftp: 250, easySpeed: 3 }), r = e.workoutLoop({ ...ST, mode: "bike", power: 180, mass: 82, n: 4 }, p, () => { }); A.ok(r.length >= 3); for (const l of r) { sound(l); A.ok(l.downhill < .35); } });
+test("prefers roads the athlete already uses", () => {
+  const q = { ...ST, distance: 40000 }, plain = e.loops(q), mine = { bike: {} }; plain.at(-1).edges.forEach(x => mine.bike[x] = 10);
+  const f = new Engine(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), { bike: [], run: [] }, mine), avg = r => r.reduce((a, l) => a + l.known, 0) / r.length;
+  const on = f.loops({ ...q, known: 1 }), off = f.loops({ ...q, known: 0 }); on.forEach(l => sound(l)); A.ok(avg(on) > avg(off) + .1, `${avg(on)} against ${avg(off)}`);
+});

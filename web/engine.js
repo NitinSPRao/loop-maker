@@ -75,12 +75,14 @@ function climb(h, step) {              // smooth over ~60 m, ignore wiggles belo
 }
 
 class Engine {
-  constructor(buf, favourites) {
+  /* mine (optional): {bike: {edge: times used}, run: {...}}, from scripts/learn_roads.py */
+  constructor(buf, favourites, mine) {
     const g = this.g = readGraph(buf), m = g.m;
     this.nx = new Float64Array(g.nn); this.ny = new Float64Array(g.nn);
     for (let i = 0; i < g.nn; i++) { this.nx[i] = (g.node[2 * i] / 1e6 - LON0) * MX; this.ny[i] = (g.node[2 * i + 1] / 1e6 - LAT0) * MY; }
-    this.fav = {};
+    this.fav = {}; this.used = {};
     for (const mode of ["bike", "run"]) {
+      const c = this.used[mode] = new Uint16Array(m); for (const [e, k] of Object.entries(mine?.[mode] || {})) c[e] = k;
       const s = new Set(favourites[mode]), ok = g.names.map(n => s.has(n));
       this.fav[mode] = Uint8Array.from({ length: m }, (_, e) => ok[g.name[e]]);
     }
@@ -109,7 +111,10 @@ class Engine {
 
   feel(q, e) {
     const g = this.g, fav = this.fav[q.mode][e]; let f = FEEL[q.mode][g.classes[g.cls[e]]];
-    if (fav) f *= .6; else if (g.mph[e] >= (q.mode === "run" ? 40 : 45)) f *= 1.4;
+    // Your own roads: full effect from 8 activities. A road you use often is not marked down for fast traffic.
+    const used = q.known ? this.used[q.mode][e] : 0, own = 1 - .55 * (q.known || 0) * Math.min(1, Math.log2(1 + used) / Math.log2(9));
+    f *= fav ? Math.min(.6, own) * (used ? .9 : 1) : own;
+    if (!fav && used < 3 && g.mph[e] >= (q.mode === "run" ? 40 : 45)) f *= 1.4;
     if (!q.unpaved && g.flags[e] & 16) f *= 12;
     return f;
   }
@@ -144,7 +149,7 @@ class Engine {
     const csr = key => { const p = new Int32Array(n + 1), o = new Int32Array(m); for (const k of key) p[k + 1]++; for (let i = 0; i < n; i++) p[i + 1] += p[i]; const c = p.slice(); for (let i = 0; i < m; i++) o[c[key[i]]++] = i; return [p, o]; };
     const F = csr(A), Bk = csr(B), X = Float32Array.from(ids, k => this.nx[k]), Y = Float32Array.from(ids, k => this.ny[k]);
     const deg = new Int32Array(n), favNode = new Uint8Array(n);
-    for (let i = 0; i < m; i++) { deg[A[i]]++; deg[B[i]]++; if (this.fav[q.mode][E[i]]) favNode[A[i]] = 1; }
+    for (let i = 0; i < m; i++) { deg[A[i]]++; deg[B[i]]++; if (this.fav[q.mode][E[i]] || (q.known && this.used[q.mode][E[i]] > 2)) favNode[A[i]] = 1; }
     const mids = new Grid(Float32Array.from(E, e => this.mx[e]), Float32Array.from(E, e => this.my[e]), 50);
 
     // Shortest paths, also adding up size, length and ascent along the tree.
@@ -221,7 +226,7 @@ class Engine {
       if (out.length === q.n) break;
     }
     progress(1);
-    return out.map(o => this.describe(o));
+    return out.map(o => this.describe(o, q));
   }
 
   finish(q, path, E, rev, len, tim, target, want) {
@@ -371,7 +376,7 @@ class Engine {
       const name = (Object.entries(nm).sort((a, b) => b[1] - a[1])[0] || ["Unnamed climb"])[0], by = new Map(); let unpaved = 0;
       for (const p of go.concat(home)) { const e = E[p], l = g.names[g.name[e]]; if (l) by.set(l, (by.get(l) || 0) + len[p]); if (g.flags[e] & 16) unpaved += len[p]; }
       const M = Math.max(4, Math.floor(d / 20)), hh = new Float64Array(M); for (let k = 0, i = 1; k < M; k++) { const t = d * k / (M - 1); while (i < pts.length - 1 && pts[i][3] < t) i++; hh[k] = pts[i - 1][2] + clamp((t - pts[i - 1][3]) / (pts[i][3] - pts[i - 1][3] || 1), 0, 1) * (pts[i][2] - pts[i - 1][2]); }
-      return { score: c.score, distance: d, duration: time, ascent: climb(hh, d / (M - 1)), repeat: 0, unpaved, roads: [...by].sort((a, b) => b[1] - a[1]).slice(0, 6), phases: ph,
+      return { score: c.score, distance: d, duration: time, ascent: climb(hh, d / (M - 1)), repeat: 0, unpaved, known: this.share(q, go.concat(c.path, home).map(p => E[p])), roads: [...by].sort((a, b) => b[1] - a[1]).slice(0, 6), phases: ph,
         climb: { name, length: c.top, grade: c.avg, gain: c.gain, partial: c.strict && c.ph.some(p => p.kind === "rest" && p.to > 30), restOff: c.off },
         coords: pts.map(p => [+(p[1] / MY + LAT0).toFixed(6), +(p[0] / MX + LON0).toFixed(6), +p[2].toFixed(1), Math.round(p[3])]) };
     });
@@ -393,11 +398,15 @@ class Engine {
     return all.sort((a, b) => a.score - b.score).slice(0, q.n || 4);
   }
 
-  describe(o) {
+  share(q, edges) {                                      // part of the distance on roads you have used
+    let a = 0, b = 0; for (const e of edges) { b += this.g.length[e]; if (this.used[q.mode][e]) a += this.g.length[e]; } return b ? a / b : 0;
+  }
+
+  describe(o, q) {
     const g = this.g, by = new Map(); let unpaved = 0;
     for (const e of o.ed) { const nm = g.names[g.name[e]]; if (nm) by.set(nm, (by.get(nm) || 0) + g.length[e]); if (g.flags[e] & 16) unpaved += g.length[e]; }
     const l = this.line(o.ed, o.rv), sm = smooth(o.h, 1.5), at = d => { const p = Math.min(d / o.step, sm.length - 1), i = Math.min(sm.length - 2, Math.floor(p)); return sm[i] + (sm[i + 1] - sm[i]) * (p - i); };
-    return { score: o.score, distance: o.distance, duration: o.duration, ascent: o.ascent, repeat: o.repeat, unpaved,
+    return { score: o.score, distance: o.distance, duration: o.duration, ascent: o.ascent, repeat: o.repeat, unpaved, known: this.share(q, o.ed),
       edges: o.ed, reversed: o.rv,
       coords: l.x.map((x, i) => [+(l.y[i] / MY + LAT0).toFixed(6), +(x / MX + LON0).toFixed(6), +at(l.d[i]).toFixed(1), Math.round(l.d[i])]),
       roads: [...by].sort((a, b) => b[1] - a[1]).slice(0, 6) };
@@ -409,7 +418,7 @@ if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScop
   let eng;
   onmessage = ({ data }) => {
     try {
-      if (data.graph) { eng = new Engine(data.graph, data.favourites); postMessage({ ready: true }); return; }
+      if (data.graph) { eng = new Engine(data.graph, data.favourites, data.mine); postMessage({ ready: true }); return; }
       const t = Date.now(), pr = p => postMessage({ id: data.id, progress: p });
       const loops = data.blocks ? eng[data.style === "loop" ? "workoutLoop" : "hills"](data.q, data.blocks, pr) : eng.loops(data.q, pr);
       postMessage({ id: data.id, loops, ms: Date.now() - t });
