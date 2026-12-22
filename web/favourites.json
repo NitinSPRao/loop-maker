@@ -1,0 +1,13 @@
+{
+  "_about": "Roads and trails that local riders and runners use a lot. The router prefers them. Edit freely; names must match OpenStreetMap.",
+  "bike": ["Cañada Road", "Kings Mountain Road", "Page Mill Road", "Old La Honda Road", "Alpine Road", "Portola Road",
+    "Arastradero Road", "Moody Road", "Altamont Road", "Elena Road", "Purissima Road", "Skyline Boulevard", "Tunitas Creek Road",
+    "Sand Hill Road", "Mountain Home Road", "Whiskey Hill Road", "Foothill Expressway", "Foothill Boulevard", "Stevens Canyon Road",
+    "Mount Eden Road", "Montebello Road", "Pierce Road", "West Old La Honda Road", "Pescadero Creek Road", "Stage Road",
+    "Los Trancos Road", "Junipero Serra Boulevard", "La Cresta Drive", "Robert Fowler Way", "Campus Drive", "Westridge Drive",
+    "Golden Oak Drive", "Runnymede Road", "Edgewood Road", "Crystal Springs Road", "Polhemus Road", "Huddart Park Road", "Tripp Road",
+    "Manuella Road", "Fremont Road", "Page Mill Road Bike Path", "Bryant Street", "Haskins Hill Road", "Higgins Canyon Road", "Purisima Creek Road"],
+  "run": ["Stevens Creek Trail", "Sawyer Camp Trail", "San Andreas Trail", "Bay Trail", "San Francisco Bay Trail", "Adobe Creek Loop Trail",
+    "Campus Drive", "Bol Park Bike Path", "Los Altos-Palo Alto Bike Path", "Cañada Road", "Portola Road", "Windy Hill", "Spring Ridge Trail",
+    "Hamms Gulch Trail", "Razorback Ridge Trail", "Purisima Creek Trail", "Rogue Valley Trail", "Black Mountain Trail", "Crystal Springs Trail", "Alpine Trail", "Arastradero Creek Trail", "Juan Bautista de Anza Trail", "Woodrat Trail", "Meadowlark Trail"]
+}
